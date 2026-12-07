@@ -1,5 +1,7 @@
 # Mic Mutter
 
+**English** · [Українська](README.uk.md)
+
 A tiny macOS menu bar app that mutes your microphone for **every app at once** with one shortcut.
 
 <p align="center">
@@ -55,6 +57,12 @@ bash build.sh dist       # build/MicMutter.zip to share
 ## How it works
 
 Mic Mutter sets the CoreAudio mute property on every physical input device, or sets the input volume to 0 when a device has no mute control. It listens for changes to those properties and to the device list, so it reacts instantly instead of polling. Virtual devices such as Microsoft Teams Audio are skipped because they take their sound from a physical mic. The global shortcut uses Carbon `RegisterEventHotKey`, which needs no special permissions.
+
+## Why isn't it notarized?
+
+Notarization needs a paid Apple Developer account ($99 a year), and Mic Mutter is a free hobby project, so the release is only ad-hoc signed. That is why macOS asks you to confirm the first launch.
+
+If you'd rather not trust a downloaded binary, the whole app is about 800 lines of Swift with no dependencies. Read it and build it yourself with `bash build.sh install`: an app you build on your own Mac opens without any warning. The SHA-256 of the release zip is listed in the release notes.
 
 ## License
 
