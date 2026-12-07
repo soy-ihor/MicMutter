@@ -1,0 +1,49 @@
+# Mic Mutter
+
+A tiny macOS menu bar app that mutes your microphone for **every app at once** with one shortcut.
+
+- **One shortcut or click** mutes all physical microphones: built-in, USB, Bluetooth.
+- **Stays muted.** If Zoom, Teams or anything else unmutes the mic or raises its volume, Mic Mutter mutes it again right away.
+- **New devices too.** Headphones connected while muted get muted as well.
+- **Push-to-talk.** Hold the shortcut or the menu bar icon to talk; release to mute again. Can be turned off.
+- **On-screen indicator** shows the new state, and **warns** if a microphone could not be muted.
+- **Restores exactly** the mute and volume levels each mic had before.
+- **Lightweight.** Native Swift, no dependencies, ~400 KB, 0% CPU when idle. No Accessibility or Input Monitoring permissions.
+
+Requires macOS 13 or later, Apple Silicon or Intel.
+
+## Install
+
+Download `MicMutter.zip` from [Releases](../../releases), unzip it and move `MicMutter.app` to Applications.
+
+The app is not notarized by Apple, so macOS blocks it on first launch. Open **System Settings → Privacy & Security** and click **Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/MicMutter.app
+```
+
+## Usage
+
+| Action | Result |
+|---|---|
+| ⌃⌥M or click the icon | Mute / unmute |
+| Hold ⌃⌥M or the icon | Push-to-talk (or push-to-mute when unmuted) |
+| Right-click the icon | Menu: change shortcut, push-to-talk on/off, launch at login |
+
+## Build from source
+
+Needs the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+bash build.sh            # build/MicMutter.app
+bash build.sh install    # build, copy to /Applications and launch
+bash build.sh dist       # build/MicMutter.zip to share
+```
+
+## How it works
+
+Mic Mutter sets the CoreAudio mute property on every physical input device, or sets the input volume to 0 when a device has no mute control. It listens for changes to those properties and to the device list, so it reacts instantly instead of polling. Virtual devices such as Microsoft Teams Audio are skipped because they take their sound from a physical mic. The global shortcut uses Carbon `RegisterEventHotKey`, which needs no special permissions.
+
+## License
+
+[MIT](LICENSE)
