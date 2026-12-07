@@ -2,7 +2,7 @@
 
 A tiny macOS menu bar app that mutes your microphone for **every app at once** with one shortcut.
 
-- **One shortcut or click** mutes all physical microphones: built-in, USB, Bluetooth.
+- **One shortcut or click** mutes all physical microphones: built-in, USB, Bluetooth. The shortcut is ⌃⌥M by default and you can change it to any combination you like.
 - **Stays muted.** If Zoom, Teams or anything else unmutes the mic or raises its volume, Mic Mutter mutes it again right away.
 - **New devices too.** Headphones connected while muted get muted as well.
 - **Push-to-talk.** Hold the shortcut or the menu bar icon to talk; release to mute again. Can be turned off.
@@ -26,9 +26,11 @@ xattr -dr com.apple.quarantine /Applications/MicMutter.app
 
 | Action | Result |
 |---|---|
-| ⌃⌥M or click the icon | Mute / unmute |
-| Hold ⌃⌥M or the icon | Push-to-talk (or push-to-mute when unmuted) |
+| Press the shortcut (⌃⌥M by default) or click the icon | Mute / unmute |
+| Hold the shortcut or the icon | Push-to-talk (or push-to-mute when unmuted) |
 | Right-click the icon | Menu: change shortcut, push-to-talk on/off, launch at login |
+
+**Changing the shortcut:** right-click the icon → **Change Shortcut…** and press the new combination. It needs ⌃, ⌥ or ⌘ plus a key, or an F-key on its own.
 
 ## Build from source
 
