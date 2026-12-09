@@ -9,11 +9,16 @@ final class MicMuter {
     private let defaults = UserDefaults.standard
     private let mutedKey = "Muted"
     private let savedKey = "SavedInputLevels"
+    private let queue = DispatchQueue(label: "io.github.soy-ihor.MicMutter.audio")
+
+    private var targetMuted: Bool
     private var observedDevices = Set<AudioObjectID>()
+    private var unresponsiveDevices = Set<AudioObjectID>()
     private var started = false
 
     init() {
         isMuted = defaults.bool(forKey: mutedKey)
+        targetMuted = isMuted
     }
 
     private var savedLevels: [String: [String: Double]] {
@@ -22,13 +27,15 @@ final class MicMuter {
     }
 
     func start() {
-        guard !started else { return }
-        started = true
-        var address = AudioDevices.address(kAudioHardwarePropertyDevices)
-        AudioObjectAddPropertyListenerBlock(AudioDevices.system, &address, .main) { [weak self] _, _ in
-            self?.devicesChanged()
+        queue.async { [self] in
+            guard !started else { return }
+            started = true
+            var address = AudioDevices.address(kAudioHardwarePropertyDevices)
+            AudioObjectAddPropertyListenerBlock(AudioDevices.system, &address, queue) { [weak self] _, _ in
+                self?.devicesChanged()
+            }
+            devicesChanged()
         }
-        devicesChanged()
     }
 
     func toggle() {
@@ -38,77 +45,113 @@ final class MicMuter {
     func setMuted(_ muted: Bool) {
         isMuted = muted
         defaults.set(muted, forKey: mutedKey)
-        apply()
+        queue.async { [self] in
+            targetMuted = muted
+            apply()
+        }
+    }
+
+    func waitUntilApplied() {
+        queue.sync {}
     }
 
     private func devicesChanged() {
-        for device in AudioDevices.microphones() where !observedDevices.contains(device) {
+        let devices = AudioDevices.microphones()
+        unresponsiveDevices.formIntersection(devices)
+        for device in devices where !observedDevices.contains(device) {
             observe(device)
         }
         apply()
     }
 
     private func apply() {
-        for device in AudioDevices.microphones() {
-            if isMuted {
-                mute(device)
-            } else {
-                restore(device)
-            }
+        let devices = AudioDevices.microphones()
+        if targetMuted {
+            mute(devices)
+        } else {
+            devices.forEach(restore)
         }
         refreshStatus()
     }
 
     private func refreshStatus() {
-        notMutedDevices = isMuted
+        let names = targetMuted
             ? AudioDevices.microphones().filter { !AudioDevices.isSilenced($0) }.map { AudioDevices.name($0) ?? "Unknown microphone" }
             : []
-        onChange?()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.notMutedDevices = names
+            self.onChange?()
+        }
     }
 
     private func observe(_ device: AudioObjectID) {
         observedDevices.insert(device)
         for control in InputControl.allCases {
             var address = AudioDevices.address(control.selector, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementWildcard)
-            AudioObjectAddPropertyListenerBlock(device, &address, .main) { [weak self] _, _ in
-                guard let self, self.isMuted else { return }
-                self.mute(device)
+            AudioObjectAddPropertyListenerBlock(device, &address, queue) { [weak self] _, _ in
+                guard let self, self.targetMuted else { return }
+                self.mute([device])
                 self.refreshStatus()
             }
         }
     }
 
-    private func mute(_ device: AudioObjectID) {
-        guard let uid = AudioDevices.uid(device) else { return }
-        var control = InputControl.mute
-        var elements = AudioDevices.settableElements(device, .mute)
-        if elements.isEmpty {
-            control = .volume
-            elements = AudioDevices.settableElements(device, .volume)
-        }
-        guard !elements.isEmpty else { return }
+    private struct PendingWrite {
+        let device: AudioObjectID
+        let control: InputControl
+        let element: AudioObjectPropertyElement
+    }
 
-        var saved = savedLevels[uid] ?? [:]
-        for element in elements {
-            guard let current = AudioDevices.read(device, control, element) else { continue }
-            let key = "\(control.rawValue).\(element)"
-            if current != control.mutedValue {
-                saved[key] = Double(current)
-                AudioDevices.write(device, control, element, control.mutedValue)
-            } else if saved[key] == nil {
-                saved[key] = Double(current)
+    private func mute(_ devices: [AudioObjectID]) {
+        var levels = savedLevels
+        var writes: [PendingWrite] = []
+        for device in devices {
+            guard !unresponsiveDevices.contains(device), let uid = AudioDevices.uid(device) else { continue }
+            var control = InputControl.mute
+            var elements = AudioDevices.settableElements(device, .mute)
+            if elements.isEmpty {
+                control = .volume
+                elements = AudioDevices.settableElements(device, .volume)
             }
+            guard !elements.isEmpty else { continue }
+
+            var saved = levels[uid] ?? [:]
+            for element in elements {
+                guard let current = AudioDevices.read(device, control, element) else { continue }
+                let key = "\(control.rawValue).\(element)"
+                if current != control.mutedValue {
+                    saved[key] = Double(current)
+                    writes.append(PendingWrite(device: device, control: control, element: element))
+                } else if saved[key] == nil {
+                    saved[key] = Double(current)
+                }
+            }
+            levels[uid] = saved
         }
-        savedLevels[uid] = saved
+        savedLevels = levels
+        guard !writes.isEmpty else { return }
+
+        let lock = NSLock()
+        var failed = Set<AudioObjectID>()
+        DispatchQueue.concurrentPerform(iterations: writes.count) { index in
+            let write = writes[index]
+            guard !AudioDevices.write(write.device, write.control, write.element, write.control.mutedValue) else { return }
+            lock.lock()
+            failed.insert(write.device)
+            lock.unlock()
+        }
+        unresponsiveDevices.formUnion(failed)
     }
 
     private func restore(_ device: AudioObjectID) {
-        guard let uid = AudioDevices.uid(device), let saved = savedLevels[uid] else { return }
+        guard !unresponsiveDevices.contains(device), let uid = AudioDevices.uid(device), let saved = savedLevels[uid] else { return }
         for (key, value) in saved {
             let parts = key.split(separator: ".")
             guard parts.count == 2,
                   let control = InputControl(rawValue: String(parts[0])),
-                  let element = AudioObjectPropertyElement(parts[1]) else { continue }
+                  let element = AudioObjectPropertyElement(parts[1]),
+                  AudioDevices.read(device, control, element) != Float(value) else { continue }
             AudioDevices.write(device, control, element, Float(value))
         }
         savedLevels[uid] = nil
