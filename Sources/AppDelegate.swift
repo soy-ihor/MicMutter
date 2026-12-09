@@ -134,10 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .partiallyMuted:
             (symbol, tint, description) = ("exclamationmark.triangle.fill", .systemOrange, "Not fully muted. \(stillOnText)")
         }
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
-        image?.isTemplate = true
+        var image = NSImage(systemSymbolName: symbol, accessibilityDescription: description)
+        if let tint {
+            image = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [tint]))
+            image?.isTemplate = false
+        } else {
+            image?.isTemplate = true
+        }
         button.image = image
-        button.contentTintColor = tint
         button.toolTip = "\(description) (\(shortcut.displayString))"
     }
 
